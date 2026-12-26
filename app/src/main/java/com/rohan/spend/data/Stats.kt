@@ -199,8 +199,10 @@ class Stats(
     fun changes(limit: Int = 3): List<Change> {
         val pace = today.dayOfMonth.toDouble() / thisMonth.lengthOfMonth()
         val now = txns.filter { counts(it) && it.month() == thisMonth }.groupBy(catOf).mapValues { e -> e.value.sumOf { spend(it) } }
-        val prev = (1..3).map { thisMonth.minusMonths(it.toLong()) }.toSet()
-        val before = txns.filter { counts(it) && it.month() in prev }.groupBy(catOf).mapValues { e -> e.value.sumOf { spend(it) } / 3.0 * pace }
+        // Only months the messages reach: averaging in empty ones made every category look like it had shot up.
+        val prev = (1..3).map { thisMonth.minusMonths(it.toLong()) }.filter { it >= firstMonth }.toSet()
+        if (prev.isEmpty()) return emptyList()
+        val before = txns.filter { counts(it) && it.month() in prev }.groupBy(catOf).mapValues { e -> e.value.sumOf { spend(it) } / prev.size.toDouble() * pace }
         return (now.keys + before.keys).mapNotNull { c ->
             val n = now[c] ?: 0L
             val b = before[c] ?: 0.0
@@ -239,7 +241,7 @@ class Stats(
                 id = id,
                 isCard = isCard,
                 balance = withBalance?.balance,
-                monthSpend = l.filter { it.debit && it.month() == thisMonth }.sumOf { it.amount },
+                monthSpend = l.filter { counts(it) && it.month() == thisMonth }.sumOf { spend(it) },
                 sender = l.first().sender,
                 balanceTime = withBalance?.time,
             )
