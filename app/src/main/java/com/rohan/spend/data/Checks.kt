@@ -44,6 +44,7 @@ object Checks {
                     val off = moved - read
                     // Banks round balances, so a rupee either way is agreement.
                     if (abs(off) <= 100) proven += between.map { it.id }
+                    else if (t.fixed) Unit
                     else if (between.size == 1 && abs(moved) < t.amount && (moved < 0) == t.debit) doubts[t.id] = Doubt.BALANCE
                     else gaps += Gap(t.account!!, last!!, t, off)
                 }
@@ -53,7 +54,7 @@ object Checks {
         }
         val debits = txns.filter { it.debit }.sortedBy { it.time }
         debits.forEachIndexed { i, t ->
-            if (t.id in proven || t.id in doubts) return@forEachIndexed
+            if (t.fixed || t.id in proven || t.id in doubts) return@forEachIndexed
             if (t.estimatedFrom != null) doubts[t.id] = Doubt.ESTIMATE
             else if (t.amount >= BIG_FROM) {
                 // Rent or a card bill is big every month; what stands out is big once.

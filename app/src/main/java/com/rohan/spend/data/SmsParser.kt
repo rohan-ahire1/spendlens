@@ -290,11 +290,16 @@ object SmsParser {
     private val monthNames = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     /** The date written in the message. Alerts can arrive after midnight or days late. */
-    fun dateIn(body: String, arrived: LocalDate): LocalDate? {
+    fun dateIn(body: String, arrived: LocalDate): LocalDate? = writtenDate(body, arrived)?.second
+
+    /** Where in the message that date is. */
+    fun dateRange(body: String, arrived: LocalDate): IntRange? = writtenDate(body, arrived)?.first
+
+    private fun writtenDate(body: String, arrived: LocalDate): Pair<IntRange, LocalDate>? {
         fun ymd(y: String, m: Int, d: String) = runCatching { LocalDate.of(y.toInt().let { if (it < 100) 2000 + it else it }, m, d.toInt()) }.getOrNull()
-        val all = isoDate.findAll(body).map { ymd(it.groupValues[1], it.groupValues[2].toInt(), it.groupValues[3]) } +
-            numDate.findAll(body).map { ymd(it.groupValues[3], it.groupValues[2].toInt(), it.groupValues[1]) } +
-            wordDate.findAll(body).map { ymd(it.groupValues[3], monthNames.indexOf(it.groupValues[2].lowercase()) + 1, it.groupValues[1]) }
-        return all.filterNotNull().firstOrNull { !it.isAfter(arrived) && !it.isBefore(arrived.minusDays(5)) }
+        val all = isoDate.findAll(body).map { it.range to ymd(it.groupValues[1], it.groupValues[2].toInt(), it.groupValues[3]) } +
+            numDate.findAll(body).map { it.range to ymd(it.groupValues[3], it.groupValues[2].toInt(), it.groupValues[1]) } +
+            wordDate.findAll(body).map { it.range to ymd(it.groupValues[3], monthNames.indexOf(it.groupValues[2].lowercase()) + 1, it.groupValues[1]) }
+        return all.mapNotNull { (r, d) -> d?.let { r to it } }.firstOrNull { (_, d) -> !d.isAfter(arrived) && !d.isBefore(arrived.minusDays(5)) }
     }
 }

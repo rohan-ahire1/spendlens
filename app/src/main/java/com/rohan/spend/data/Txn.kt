@@ -19,6 +19,8 @@ data class Txn(
     val balance: Long?,
     val body: String,
     val sender: String,
+    /** The user corrected the amount or the direction, so there's nothing left to doubt. */
+    val fixed: Boolean = false,
 ) {
     val signed: Long get() = if (debit) -amount else amount
 
@@ -29,7 +31,7 @@ data class Txn(
     /** The category its text suggests, before the user's edits. Lives here so it outlasts each new [com.rohan.spend.ui.AppState]. */
     val auto: Cat by lazy(LazyThreadSafetyMode.PUBLICATION) { Categorizer.auto(this) }
     /** "USD 11.80" when the bank gave no rupee amount and [amount] is our estimate. */
-    val estimatedFrom: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { SmsParser.estimatedFrom(body) }
+    val estimatedFrom: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { if (fixed) null else SmsParser.estimatedFrom(body) }
 }
 
 /** ₹1,20,966 style grouping. */

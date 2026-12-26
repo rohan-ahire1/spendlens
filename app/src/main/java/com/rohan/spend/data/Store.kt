@@ -28,6 +28,16 @@ class Prefs(context: Context) {
         get() = p.getStringSet("checked", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
         set(v) = p.edit().putStringSet("checked", v.map { it.toString() }.toSet()).apply()
 
+    /** Amounts and directions the user corrected, by payment. */
+    var fixes: Map<Long, Fix>
+        get() = readMap("fixes").mapNotNull { (k, v) -> k.toLongOrNull()?.let { id -> Fix.read(v)?.let { id to it } } }.toMap()
+        set(v) = writeMap("fixes", v.entries.associate { it.key.toString() to it.value.write() })
+
+    /** Names the user gave payees, by the key the message gave them. */
+    var names: Map<String, String>
+        get() = readMap("names")
+        set(v) = writeMap("names", v)
+
     var excludeFamily: Boolean
         get() = p.getBoolean("excludeFamily", true)
         set(v) = p.edit().putBoolean("excludeFamily", v).apply()

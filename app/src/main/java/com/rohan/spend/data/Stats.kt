@@ -93,6 +93,22 @@ class Stats(
         if (full.isEmpty()) 0 else full[full.size / 2]
     }
 
+    /**
+     * What's usually been spent by the end of each day of this month: the median over the months behind [usualMonth].
+     * Its last day is [usualMonth] itself.
+     */
+    val usualByDay: List<Long> by lazy {
+        val sums = (1..6).map { thisMonth.minusMonths(it.toLong()) }.map { ym ->
+            val days = dailyIn(ym)
+            var sum = 0L
+            (1..31).map { d -> if (d <= ym.lengthOfMonth()) sum += days[ym.atDay(d)] ?: 0L; sum }
+        }.filter { it.last() > 0 }
+        val n = thisMonth.lengthOfMonth()
+        if (sums.isEmpty()) emptyList()
+        // A short month still ends where the long ones do.
+        else (1..n).map { d -> sums.map { it[if (d == n) 30 else d - 1] }.sorted()[sums.size / 2] }
+    }
+
     fun usual(p: Period): Long = when (p) {
         Period.MONTH -> usualMonth
         Period.WEEK -> usualMonth * 7 / 30
