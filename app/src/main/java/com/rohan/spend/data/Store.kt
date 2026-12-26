@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         get() = p.getStringSet("hidden", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
         set(v) = p.edit().putStringSet("hidden", v.map { it.toString() }.toSet()).apply()
 
+    /** Doubtful payments the user has confirmed. */
+    var checked: Set<Long>
+        get() = p.getStringSet("checked", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
+        set(v) = p.edit().putStringSet("checked", v.map { it.toString() }.toSet()).apply()
+
     var excludeFamily: Boolean
         get() = p.getBoolean("excludeFamily", true)
         set(v) = p.edit().putBoolean("excludeFamily", v).apply()

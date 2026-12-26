@@ -1,5 +1,6 @@
 package com.rohan.spend.data
 
+import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -84,6 +85,59 @@ object Transfers {
         }
         return out
     }
+}
+
+/** The same payment told twice: some banks send a second SMS, or one from the card and one from UPI. */
+object Dupes {
+    const val DAYS = 3L
+
+    /**
+     * Ids of the later copies. A copy has the same bank reference, amount and direction. The two sides of a move
+     * between accounts share a reference as well, so money out is never matched with money in.
+     */
+    fun find(txns: List<Txn>): Set<Long> {
+        val out = HashSet<Long>()
+        txns.filter { it.ref != null }.groupBy { Triple(it.ref!!.uppercase(), it.amount, it.debit) }.values.forEach { same ->
+            var kept: Txn? = null
+            for (t in same.sortedWith(compareBy({ it.time }, { it.id }))) {
+                val k = kept
+                if (k != null && t.time - k.time <= DAYS * DAY_MS) out += t.id else kept = t
+            }
+        }
+        return out
+    }
+}
+
+/**
+ * Finds pay that no message calls a salary: the same payer, about the same amount, around the same day,
+ * month after month.
+ */
+object Salary {
+    const val MIN = 15_000_00L
+    private const val MONTHS = 3
+    private const val DAYS_APART = 4
+
+    fun find(txns: List<Txn>): Set<Long> {
+        val money = txns.filter { !it.debit && it.auto == Cat.RECEIVED && it.amount >= MIN && it.payee != "Money In" }
+        val newest = money.maxOfOrNull { it.yearMonth } ?: return emptySet()
+        val out = HashSet<Long>()
+        money.groupBy { it.payeeKey }.values.forEach { l ->
+            val recent = l.filter { it.yearMonth > newest.minusMonths(6) }
+            if (recent.size < MONTHS) return@forEach
+            val amount = recent.map { it.amount }.sorted()[recent.size / 2]
+            fun steady(t: Txn) = abs(t.amount - amount) <= amount / 4
+            // The pay day most of the others agree with. Pay on the 31st one month and the 1st the next is one day apart.
+            val day = recent.filter(::steady).maxByOrNull { d -> recent.count { steady(it) && apart(d, it) <= DAYS_APART } }?.day ?: return@forEach
+            val fits = l.filter { steady(it) && apart(day.dayOfMonth, it.day.dayOfMonth) <= DAYS_APART }
+            if (fits.filter { it.yearMonth > newest.minusMonths(6) }.distinctBy { payMonth(it) }.size >= MONTHS) out += fits.map { it.id }
+        }
+        return out
+    }
+
+    /** Pay sent on the 31st and pay sent on the 1st belong to two different months, not one. */
+    private fun payMonth(t: Txn) = YearMonth.from(t.day.plusDays(DAYS_APART + 1L))
+    private fun apart(a: Txn, b: Txn) = apart(a.day.dayOfMonth, b.day.dayOfMonth)
+    private fun apart(a: Int, b: Int) = abs(a - b).let { minOf(it, 31 - it) }
 }
 
 /** A payment shared with others. [people] counts you too; 0 means you typed your own share. */

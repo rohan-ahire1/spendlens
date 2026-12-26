@@ -12,7 +12,13 @@ import com.rohan.spend.bg.Notify
 import com.rohan.spend.bg.Widget
 import com.rohan.spend.bg.monthLeft
 import com.rohan.spend.data.Cat
+import com.rohan.spend.data.Audit
+import com.rohan.spend.data.Checks
 import com.rohan.spend.data.Counting
+import com.rohan.spend.data.Doubt
+import com.rohan.spend.data.Dupes
+import com.rohan.spend.data.Gap
+import com.rohan.spend.data.Salary
 import com.rohan.spend.data.Prefs
 import com.rohan.spend.data.Refunds
 import com.rohan.spend.data.Transfers
@@ -23,7 +29,7 @@ import com.rohan.spend.data.TxnCache
 import com.rohan.spend.data.sync
 import com.rohan.spend.data.Stats
 import com.rohan.spend.data.Txn
-import com.rohan.spend.data.date
+import com.rohan.spend.data.exportCsv
 import com.rohan.spend.data.groupIndian
 import com.rohan.spend.data.renewalsDue
 import com.rohan.spend.data.summaryDue
@@ -66,9 +72,17 @@ private class Derived private constructor(private val i: Inputs) {
     // Every screen asks for categories many times over.
     private val catMemo = java.util.concurrent.ConcurrentHashMap<Long, Cat>()
     fun catOf(t: Txn): Cat = catMemo.getOrPut(t.id) {
-        i.txnCats[t.id] ?: i.payeeRules[t.payeeKey] ?: Cat.TRANSFER.takeIf { t.id in transfers } ?: t.auto
+        i.txnCats[t.id] ?: i.payeeRules[t.payeeKey] ?: Cat.TRANSFER.takeIf { t.id in transfers }
+            ?: Cat.SALARY.takeIf { t.id in salary } ?: t.auto
     }
-    val visible: List<Txn> by lazy { i.txns.filter { it.id !in i.hidden } }
+    val visible: List<Txn> by lazy { i.txns.filter { it.id !in i.hidden && it.id !in dupes } }
+    /** Second messages about a payment already counted. */
+    val dupes: Set<Long> by lazy { Dupes.find(i.txns) }
+    private val salary: Set<Long> by lazy { Salary.find(visible) }
+    val audit: Audit by lazy { Checks.audit(visible) }
+    val unfiled: List<Checks.Unfiled> by lazy {
+        Checks.unfiled(visible, { it.id in i.txnCats || it.payeeKey in i.payeeRules || it.id in transfers }, stats::spend)
+    }
     val stats: Stats by lazy { Stats(visible, ::catOf, Counting(i.excludeFamily, i.countCardBills), i.today, ::net) }
     val netted: List<Txn> by lazy { visible.map { t -> if (t.debit) stats.spend(t).let { if (it != t.amount) t.copy(amount = it) else t } else t } }
     val byId: Map<Long, Txn> by lazy { i.txns.associateBy { it.id } }
@@ -116,6 +130,8 @@ data class AppState(
     val notPaybacks: Set<String> = emptySet(),
     val eveningSummary: Boolean = false,
     val renewalAlerts: Boolean = false,
+    /** Payments and balance gaps the user has looked at and said are fine. */
+    val checked: Set<Long> = emptySet(),
 ) {
     private val d: Derived by lazy { Derived.of(Inputs(txns, payeeRules, txnCats, hidden, excludeFamily, countCardBills, today, splits)) }
 
@@ -137,12 +153,24 @@ data class AppState(
     /** Each side of a move between the user's own accounts → the other side. */
     val transfers: Map<Long, Long> get() = d.transfers
 
+    val dupes: Set<Long> get() = d.dupes
+    val audit: Audit get() = d.audit
+    /** Payments that need a yes or no from the user, newest first. */
+    val toCheck: List<Pair<Txn, Doubt>> by lazy {
+        audit.doubts.entries.filter { it.key !in checked }.mapNotNull { e -> byId[e.key]?.let { it to e.value } }.sortedByDescending { it.first.time }
+    }
+    val gaps: List<Gap> by lazy { audit.gaps.filter { it.after.id !in checked } }
+    /** Payees still to be filed, most money first. */
+    val unfiled: List<Checks.Unfiled> get() = d.unfiled
+
     /** Works the numbers out now, so a screen drawing this state finds them ready. Call it off the main thread. */
     fun warm() {
         stats.daily
         stats.usualMonth
         stats.subs
         netted
+        audit
+        unfiled
     }
 
     /** Split payment id → the paybacks confirmed for it, oldest first. */
@@ -181,6 +209,7 @@ fun AppState.withPrefs(prefs: Prefs) = copy(
     notPaybacks = prefs.notPaybacks,
     eveningSummary = prefs.eveningSummary,
     renewalAlerts = prefs.renewalAlerts,
+    checked = prefs.checked,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -320,6 +349,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(hidden = h) }
     }
 
+    /** The user looked at it and it's right. */
+    fun markChecked(id: Long) {
+        val c = _state.value.checked + id
+        prefs.checked = c
+        _state.update { it.copy(checked = c) }
+    }
+
+    fun uncheck(id: Long) {
+        val c = _state.value.checked - id
+        prefs.checked = c
+        _state.update { it.copy(checked = c) }
+    }
+
     fun setExcludeFamily(v: Boolean) { prefs.excludeFamily = v; _state.update { it.copy(excludeFamily = v) } }
     fun setCountCardBills(v: Boolean) { prefs.countCardBills = v; _state.update { it.copy(countCardBills = v) } }
     fun setAutoRefresh(v: Boolean) { prefs.autoRefresh = v; _state.update { it.copy(autoRefresh = v) } }
@@ -352,18 +394,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val ok = runCatching {
                 withContext(Dispatchers.IO) {
                     val out = getApplication<Application>().contentResolver.openOutputStream(uri) ?: error("No file to write to")
-                    out.bufferedWriter().use { w ->
-                        w.write("date,payee,amount,my_share,direction,category,channel,account,note\n")
-                        for (t in s.visible) {
-                            val cells = listOf(
-                                t.date().toString(), t.payee, "%.2f".format(t.amount / 100.0),
-                                "%.2f".format((if (t.debit) s.stats.spend(t) else t.amount) / 100.0),
-                                if (t.debit) "out" else "in", s.catOf(t).label, t.channel.label,
-                                t.account ?: "", s.notes[t.id] ?: "",
-                            )
-                            w.write(cells.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } + "\n")
-                        }
-                    }
+                    out.bufferedWriter().use { it.write(exportCsv(s.visible, s::catOf, s.stats::spend, s.notes)) }
                 }
             }.isSuccess
             val n = s.visible.size
