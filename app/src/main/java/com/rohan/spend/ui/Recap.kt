@@ -146,7 +146,7 @@ fun RecapCard(r: Recap) {
             r.shift?.let { c ->
                 add {
                     RecapTile("Biggest change", (if (c.by > 0) "+" else "−") + inr(abs(c.by)),
-                        "${c.cat.label}${if (c.before > 0) " · ${if (c.pct > 0) "+" else ""}${c.pct}%" else ""} vs usual",
+                        "${c.cat.label}${if (c.before > 0) " · ${if (c.pct > 0) "+" else "−"}${kotlin.math.abs(c.pct)}%" else ""} vs usual",
                         if (c.by > 0) C.peachSoft else C.greenBright)
                 }
             }

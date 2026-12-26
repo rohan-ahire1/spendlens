@@ -256,7 +256,7 @@ private fun ChangeTile(c: Change, modifier: Modifier, onClick: () -> Unit) {
     ) {
         Icon(st.icon, null, tint = st.fg, modifier = Modifier.size(20.dp))
         Column {
-            Text((if (up) "+" else "") + "${c.pct}%", style = T.h2.copy(color = if (up) C.warnInk else C.green), maxLines = 1)
+            Text((if (up) "+" else "−") + "${kotlin.math.abs(c.pct)}%", style = T.h2.copy(color = if (up) C.warnInk else C.green), maxLines = 1)
             Text(c.cat.label, style = T.tiny.copy(color = C.ink), maxLines = 1)
             Text(inrShort(c.now) + " so far", style = T.tiny, maxLines = 1)
         }
