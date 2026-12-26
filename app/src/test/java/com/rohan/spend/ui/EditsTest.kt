@@ -1,6 +1,7 @@
 package com.rohan.spend.ui
 
 import com.rohan.spend.data.Cat
+import com.rohan.spend.data.Fix
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -40,5 +41,11 @@ class EditsTest {
         val before = empty.copy(rules = mapOf("a@x" to Cat.SHOPPING))
         val after = empty.copy(rules = mapOf("a@x" to Cat.GROCERIES))
         assertEquals(before, after.revert(before, after))
+    }
+
+    @Test fun undoesACorrectionAndKeepsLaterOnes() {
+        val after = empty.copy(checked = setOf(1L), fixes = mapOf(1L to Fix(100)), names = mapOf("a@x" to "Asha"))
+        val later = after.copy(fixes = after.fixes + (2L to Fix(null, false)))
+        assertEquals(empty.copy(fixes = mapOf(2L to Fix(null, false))), later.revert(empty, after))
     }
 }

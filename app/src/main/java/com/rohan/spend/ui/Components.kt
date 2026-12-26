@@ -64,6 +64,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,14 +139,14 @@ fun FrostCard(modifier: Modifier = Modifier, radius: Dp = 24.dp, pad: Dp = 18.dp
 // ---------- Motion ----------
 
 /** Shrinks a touch on press, springs back, and gives a light tick. */
-fun Modifier.press(onClick: () -> Unit, haptic: Boolean = false): Modifier = composed {
+fun Modifier.press(onClick: () -> Unit, haptic: Boolean = false, role: Role = Role.Button): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .97f else 1f, spring(dampingRatio = .6f, stiffness = Spring.StiffnessMedium), label = "press")
     val feel = LocalHapticFeedback.current
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clickable(src, indication = null) {
+        .clickable(src, indication = null, role = role) {
             if (haptic) feel.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         }
@@ -200,16 +206,17 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     val bg by animateColorAsState(if (selected) C.ink else C.card, label = "chipBg")
     val fg by animateColorAsState(if (selected) Color.White else C.ink, label = "chipFg")
     Box(
-        modifier.press(onClick, haptic = true).clip(CircleShape).background(bg)
+        modifier.semantics { this.selected = selected }.press(onClick, haptic = true).clip(CircleShape).background(bg)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) { Text(text, style = T.label.copy(color = fg)) }
 }
 
 @Composable
-fun FrostSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+fun FrostSwitch(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
     val x by animateDpAsState(if (checked) 20.dp else 2.dp, spring(dampingRatio = .65f, stiffness = 600f), label = "knob")
     val track by animateColorAsState(if (checked) C.ink else C.track, label = "track")
-    Box(Modifier.width(46.dp).height(28.dp).clip(CircleShape).background(track).press({ onChange(!checked) }, haptic = true)) {
+    Box(Modifier.width(46.dp).height(28.dp).clip(CircleShape).background(track)
+        .semantics { toggleableState = ToggleableState(checked); contentDescription = label }.press({ onChange(!checked) }, haptic = true, role = Role.Switch)) {
         Box(Modifier.offset(x = x, y = 2.dp).size(24.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White))
     }
 }
@@ -332,7 +339,8 @@ fun TxnRow(t: Txn, cat: Cat, note: String?, onClick: () -> Unit, showDay: Boolea
             Text(sub, style = T.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        Text(inr(t.signed, signed = !t.debit), style = T.num.copy(color = if (t.debit) C.ink else C.green))
+        // A near-equals sign where the bank gave dollars and the rupees are our estimate.
+        Text((if (t.estimatedFrom != null) "≈ " else "") + inr(t.signed, signed = !t.debit), style = T.num.copy(color = if (t.debit) C.ink else C.green))
     }
 }
 
@@ -361,7 +369,7 @@ fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modif
                 Tab.entries.forEach { tab ->
                     val on = tab == selected
                     val tint by animateColorAsState(if (on) C.ink else C.barOff, label = "tabTint")
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).press({ onSelect(tab) }, haptic = true), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).semantics { this.selected = on }.press({ onSelect(tab) }, haptic = true, role = Role.Tab), contentAlignment = Alignment.Center) {
                         Text(tab.label, style = TextStyle(fontFamily = Plex, fontSize = 14.sp, color = tint, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), maxLines = 1)
                     }
                 }

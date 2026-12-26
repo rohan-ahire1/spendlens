@@ -34,13 +34,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rohan.spend.data.Cat
@@ -56,7 +56,8 @@ fun TxnScreen(t: Txn, s: AppState, vm: AppViewModel, nav: Nav) {
     val always = s.payeeRules[t.payeeKey] != null
     var picking by rememberSaveable { mutableStateOf(false) }
     var editingNote by rememberSaveable { mutableStateOf(false) }
-    var showSms by rememberSaveable { mutableStateOf(false) }
+    var fixing by rememberSaveable { mutableStateOf(false) }
+    val raw = remember(s.txns, t.id) { s.txns.firstOrNull { it.id == t.id } ?: t }
     val hidden = t.id in s.hidden
     val (atPayee, visits) = s.stats.atPayeeThisMonth(t)
 
@@ -78,48 +79,56 @@ fun TxnScreen(t: Txn, s: AppState, vm: AppViewModel, nav: Nav) {
             }
             Spacer(Modifier.height(16.dp))
             Text(t.payee, style = T.h2, maxLines = 2)
-            Text(inr(t.signed, signed = !t.debit), style = T.display.copy(color = if (t.debit) C.ink else C.green))
+            Text((if (t.estimatedFrom != null) "≈" else "") + inr(t.signed, signed = !t.debit), style = T.display.copy(color = if (t.debit) C.ink else C.green))
             Text(t.date().format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + " · " + t.timeLabel(), style = T.label)
             if (hidden) Box(Modifier.padding(top = 10.dp)) { Pill("Hidden from totals", C.warnInk, C.warnBg) }
         }
 
-        FrostCard(Modifier.rise(1).padding(top = 12.dp), pad = 6.dp) {
+        FrostCard(Modifier.rise(1).padding(top = 12.dp)) {
+            Column {
+                Text("How we read it", style = T.h3)
+                val (note, ok) = when {
+                    t != raw -> "You corrected this one." to true
+                    t.estimatedFrom != null -> "Your bank only said ${t.estimatedFrom}. The rupees are our estimate." to false
+                    s.toCheck.any { it.first.id == t.id } -> "Worth a second look: this amount is unusual." to false
+                    t.id in s.audit.proven -> "The amount matches your bank balance." to true
+                    else -> null to true
+                }
+                if (note != null) Text(note, style = T.small.copy(color = if (ok) C.green else C.warnInk), modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(10.dp))
+                MarkedSms(raw)
+            }
+        }
+        Row(Modifier.rise(1).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Correct it", false, { fixing = true })
+            Chip("Change category", false, { picking = true })
+            Chip(if (hidden) "Count again" else "Hide", false, { vm.undoable(if (hidden) "Counted again" else "Hidden from totals") { vm.toggleHidden(t) } })
+        }
+        FrostCard(Modifier.rise(2).padding(top = 14.dp), pad = 6.dp) {
             Column {
                 Line("Paid with") { Text(bankName(t.sender) + " " + t.channel.label + (t.account?.let { " ··$it" } ?: ""), style = T.body) }
                 t.ref?.let { r -> Line("Reference") { Text(r, style = T.num) } }
                 if (t.balance != null) Line("Balance after") { Text(inr(t.balance), style = T.num) }
-                if (t.debit && visits > 0) Line("At ${t.payee.take(16)} this month") {
-                    Text(inr(atPayee) + " · " + if (visits == 1) "1 visit" else "$visits visits", style = T.num)
+                if (t.debit && visits > 0) Line("To ${t.payee.take(16)} this month") {
+                    Text(inr(atPayee) + " · " + if (visits == 1) "1 payment" else "$visits payments", style = T.num)
                 }
                 Line("Note", onClick = { editingNote = true }) {
                     Text(s.notes[t.id] ?: "Add", style = T.body.copy(color = if (s.notes[t.id] == null) C.tint else C.heat[3]))
                 }
+                Line("Always file ${t.payee.take(18)} here") { FrostSwitch(always, "Always file ${t.payee} here") { on ->
+                    vm.undoable(if (on) "${t.payee} always goes to ${cat.label}" else "Rule for ${t.payee} removed") { vm.setAlways(t, on) }
+                } }
             }
         }
         TxnLinks(t, s, nav)
         SplitCard(t, s, vm, nav)
 
-        FrostCard(Modifier.rise(2).padding(top = 12.dp), pad = 6.dp) {
-            Line("Always file ${t.payee.take(18)} here") { FrostSwitch(always) { on ->
-                vm.undoable(if (on) "${t.payee} always goes to ${cat.label}" else "Rule for ${t.payee} removed") { vm.setAlways(t, on) }
-            } }
-        }
-
-        Row(Modifier.rise(3).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Change category", false, { picking = true })
-            Chip(if (hidden) "Count again" else "Hide", false, { vm.undoable(if (hidden) "Counted again" else "Hidden from totals") { vm.toggleHidden(t) } })
-            Chip(if (showSms) "Hide SMS" else "See SMS", showSms, { showSms = !showSms })
-        }
-        if (showSms) {
-            FrostCard(Modifier.padding(top = 12.dp)) {
-                Column {
-                    Text(t.sender, style = T.tiny)
-                    Spacer(Modifier.height(6.dp))
-                    Text(t.body, style = T.small.copy(color = C.ink, fontFamily = FontFamily.Monospace))
-                }
-            }
-        }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (fixing) FixSheet(t, raw, { fixing = false }) { amount, debit, name ->
+        fixing = false
+        vm.undoable("Corrected") { vm.fix(t, amount, debit, name) }
     }
 
     if (picking) {
@@ -165,7 +174,7 @@ private fun Line(label: String, onClick: (() -> Unit)? = null, value: @Composabl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryPicker(current: Cat, options: List<Cat>, keep: Boolean, onKeep: (Boolean) -> Unit, payee: String, onPick: (Cat) -> Unit) {
+fun CategoryPicker(current: Cat?, options: List<Cat>, keep: Boolean, onKeep: ((Boolean) -> Unit)?, payee: String, onPick: (Cat) -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
         Text("Category", style = T.h2)
         Spacer(Modifier.height(14.dp))
@@ -179,19 +188,19 @@ private fun CategoryPicker(current: Cat, options: List<Cat>, keep: Boolean, onKe
                 ) {
                     CatIcon(c, 44.dp)
                     Spacer(Modifier.height(6.dp))
-                    Text(c.label, style = T.tiny.copy(color = if (on) C.ink else C.subtle), textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
+                    Text(c.label, style = T.tiny.copy(color = if (on) C.ink else C.subtle), textAlign = TextAlign.Center, maxLines = 2)
                 }
             }
             // Pad the last row so its cells keep the same width as the rows above.
             repeat((4 - options.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
         }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth().frost(18.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onKeep != null) Row(Modifier.fillMaxWidth().frost(18.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Do this for all of $payee", style = T.body)
                 Text("Past and future payments", style = T.tiny)
             }
-            FrostSwitch(keep, onKeep)
+            FrostSwitch(keep, "Every payment to $payee", onKeep)
         }
     }
 }

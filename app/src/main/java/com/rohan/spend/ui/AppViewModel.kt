@@ -17,11 +17,14 @@ import com.rohan.spend.data.Checks
 import com.rohan.spend.data.Counting
 import com.rohan.spend.data.Doubt
 import com.rohan.spend.data.Dupes
+import com.rohan.spend.data.Fix
+import com.rohan.spend.data.Fixes
 import com.rohan.spend.data.Gap
 import com.rohan.spend.data.Salary
 import com.rohan.spend.data.Prefs
 import com.rohan.spend.data.Refunds
 import com.rohan.spend.data.Transfers
+import com.rohan.spend.data.SmsParser
 import com.rohan.spend.data.SmsSource
 import com.rohan.spend.data.Split
 import com.rohan.spend.data.Splits
@@ -62,6 +65,8 @@ private data class Inputs(
     val countCardBills: Boolean,
     val today: LocalDate,
     val splits: Map<Long, Split>,
+    val fixes: Map<Long, Fix>,
+    val names: Map<String, String>,
 )
 
 /**
@@ -69,15 +74,17 @@ private data class Inputs(
  * blank, so without this a scan starting or a note being saved would redo all of it on the main thread.
  */
 private class Derived private constructor(private val i: Inputs) {
+    /** Every payment, with the user's corrections in place. */
+    val all: List<Txn> by lazy { Fixes.apply(i.txns, i.fixes, i.names) }
     // Every screen asks for categories many times over.
     private val catMemo = java.util.concurrent.ConcurrentHashMap<Long, Cat>()
     fun catOf(t: Txn): Cat = catMemo.getOrPut(t.id) {
         i.txnCats[t.id] ?: i.payeeRules[t.payeeKey] ?: Cat.TRANSFER.takeIf { t.id in transfers }
             ?: Cat.SALARY.takeIf { t.id in salary } ?: t.auto
     }
-    val visible: List<Txn> by lazy { i.txns.filter { it.id !in i.hidden && it.id !in dupes } }
+    val visible: List<Txn> by lazy { all.filter { it.id !in i.hidden && it.id !in dupes } }
     /** Second messages about a payment already counted. */
-    val dupes: Set<Long> by lazy { Dupes.find(i.txns) }
+    val dupes: Set<Long> by lazy { Dupes.find(all) }
     private val salary: Set<Long> by lazy { Salary.find(visible) }
     val audit: Audit by lazy { Checks.audit(visible) }
     val unfiled: List<Checks.Unfiled> by lazy {
@@ -85,7 +92,7 @@ private class Derived private constructor(private val i: Inputs) {
     }
     val stats: Stats by lazy { Stats(visible, ::catOf, Counting(i.excludeFamily, i.countCardBills), i.today, ::net) }
     val netted: List<Txn> by lazy { visible.map { t -> if (t.debit) stats.spend(t).let { if (it != t.amount) t.copy(amount = it) else t } else t } }
-    val byId: Map<Long, Txn> by lazy { i.txns.associateBy { it.id } }
+    val byId: Map<Long, Txn> by lazy { all.associateBy { it.id } }
     val refundOf: Map<Long, Long> by lazy { Refunds.match(visible) { catOf(it) == Cat.REFUND } }
     val refundsOf: Map<Long, List<Txn>> by lazy {
         refundOf.entries.groupBy({ it.value }, { byId.getValue(it.key) }).mapValues { e -> e.value.sortedBy { it.time } }
@@ -132,14 +139,28 @@ data class AppState(
     val renewalAlerts: Boolean = false,
     /** Payments and balance gaps the user has looked at and said are fine. */
     val checked: Set<Long> = emptySet(),
+    val fixes: Map<Long, Fix> = emptyMap(),
+    val names: Map<String, String> = emptyMap(),
 ) {
-    private val d: Derived by lazy { Derived.of(Inputs(txns, payeeRules, txnCats, hidden, excludeFamily, countCardBills, today, splits)) }
+    private val d: Derived by lazy { Derived.of(Inputs(txns, payeeRules, txnCats, hidden, excludeFamily, countCardBills, today, splits, fixes, names)) }
 
     fun catOf(t: Txn): Cat = d.catOf(t)
     val visible: List<Txn> get() = d.visible
     val stats: Stats get() = d.stats
     /** Visible payments with each debit cut to what you actually paid, after refunds and splits. */
     val netted: List<Txn> get() = d.netted
+    /** [txns] with the user's corrections in place. Screens want this one; [txns] is what the messages said. */
+    val all: List<Txn> get() = d.all
+    /** What's normally been spent by each day of this month, scaled to the target when there is one. */
+    val usualByDay: List<Long> by lazy {
+        val by = stats.usualByDay
+        val n = stats.thisMonth.lengthOfMonth()
+        when {
+            target <= 0 -> by
+            by.isEmpty() || by.last() <= 0 -> (1..n).map { target * it / n }
+            else -> by.map { (it.toDouble() * target / by.last()).toLong() }
+        }
+    }
     fun usual(): Long = if (target > 0) target else stats.usualMonth
 
     val byId: Map<Long, Txn> get() = d.byId
@@ -159,6 +180,11 @@ data class AppState(
     val toCheck: List<Pair<Txn, Doubt>> by lazy {
         audit.doubts.entries.filter { it.key !in checked }.mapNotNull { e -> byId[e.key]?.let { it to e.value } }.sortedByDescending { it.first.time }
     }
+    /** The same, with a payee's estimated charges asked about once: a monthly dollar bill is one question, not twelve. */
+    val questions: List<Question> by lazy {
+        toCheck.groupBy { (t, d) -> if (d == Doubt.ESTIMATE) t.payeeKey else t.id }
+            .values.map { l -> Question(l.first().first, l.first().second, l.map { it.first }) }
+    }
     val gaps: List<Gap> by lazy { audit.gaps.filter { it.after.id !in checked } }
     /** Payees still to be filed, most money first. */
     val unfiled: List<Checks.Unfiled> get() = d.unfiled
@@ -167,10 +193,12 @@ data class AppState(
     fun warm() {
         stats.daily
         stats.usualMonth
+        stats.usualByDay
         stats.subs
         netted
         audit
         unfiled
+        questions
     }
 
     /** Split payment id → the paybacks confirmed for it, oldest first. */
@@ -210,6 +238,8 @@ fun AppState.withPrefs(prefs: Prefs) = copy(
     eveningSummary = prefs.eveningSummary,
     renewalAlerts = prefs.renewalAlerts,
     checked = prefs.checked,
+    fixes = prefs.fixes,
+    names = prefs.names,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -312,7 +342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (always) {
             rules[t.payeeKey] = cat
             // "All of them" means all: one-off picks for this payee give way to the rule.
-            s.txns.forEach { if (it.payeeKey == t.payeeKey) one.remove(it.id) }
+            s.all.forEach { if (it.payeeKey == t.payeeKey) one.remove(it.id) }
         } else {
             one[t.id] = cat
         }
@@ -349,15 +379,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(hidden = h) }
     }
 
-    /** The user looked at it and it's right. */
-    fun markChecked(id: Long) {
-        val c = _state.value.checked + id
-        prefs.checked = c
-        _state.update { it.copy(checked = c) }
+    /**
+     * Corrects how [t] was read. A new [name] goes to every payment to that payee, past and future, and its category rule
+     * comes along. Anything the same as the message is not kept as a correction.
+     */
+    fun fix(t: Txn, amount: Long, debit: Boolean, name: String) {
+        val s = _state.value
+        val raw = s.txns.firstOrNull { it.id == t.id } ?: return
+        val f = Fix(amount.takeIf { it > 0 && it != raw.amount }, debit.takeIf { it != raw.debit })
+        val fixes = if (f.empty) s.fixes - t.id else s.fixes + (t.id to f)
+        val clean = name.trim().replace(Regex("\\s+"), " ")
+        val names = if (clean.isEmpty() || clean == raw.payee) s.names - raw.payeeKey else s.names + (raw.payeeKey to clean)
+        val key = names[raw.payeeKey]?.let(SmsParser::keyOf) ?: raw.payeeKey
+        val rules = s.payeeRules[t.payeeKey]?.takeIf { key !in s.payeeRules }?.let { s.payeeRules + (key to it) } ?: s.payeeRules
+        prefs.fixes = fixes
+        prefs.names = names
+        prefs.payeeRules = rules
+        _state.update { it.copy(fixes = fixes, names = names, payeeRules = rules) }
     }
 
-    fun uncheck(id: Long) {
-        val c = _state.value.checked - id
+    /** The user looked at it and it's right. */
+    fun markChecked(id: Long) = markChecked(listOf(id))
+
+    fun markChecked(ids: List<Long>) {
+        val c = _state.value.checked + ids
         prefs.checked = c
         _state.update { it.copy(checked = c) }
     }
@@ -441,7 +486,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.payeeRules = e.rules
         prefs.txnCats = e.txnCats
         prefs.hidden = e.hidden
-        _state.update { it.copy(payeeRules = e.rules, txnCats = e.txnCats, hidden = e.hidden) }
+        prefs.checked = e.checked
+        prefs.fixes = e.fixes
+        prefs.names = e.names
+        _state.update { it.copy(payeeRules = e.rules, txnCats = e.txnCats, hidden = e.hidden, checked = e.checked, fixes = e.fixes, names = e.names) }
     }
 
     /** 0 or less clears the budget. */

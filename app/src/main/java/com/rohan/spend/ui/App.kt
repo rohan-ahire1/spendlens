@@ -42,6 +42,7 @@ sealed interface Route {
     data class Cats(val month: String) : Route
     data object Search : Route
     data object Hidden : Route
+    data object Review : Route
     data class Recap(val month: String) : Route
 }
 
@@ -89,6 +90,7 @@ class Nav(start: List<Entry>, private var next: Int) {
             is Route.Cats -> "cats:${r.month}"
             Route.Search -> "search"
             Route.Hidden -> "hidden"
+            Route.Review -> "review"
             is Route.Recap -> "recap:${r.month}"
         }
 
@@ -102,6 +104,7 @@ class Nav(start: List<Entry>, private var next: Int) {
                 "cats" -> Route.Cats(p[1])
                 "search" -> Route.Search
                 "hidden" -> Route.Hidden
+                "review" -> Route.Review
                 "recap" -> Route.Recap(p[1])
                 else -> null
             }
@@ -185,13 +188,14 @@ private fun Main(vm: AppViewModel, s: AppState) {
                         Tab.INSIGHTS -> InsightsScreen(s, nav)
                         Tab.ACCOUNTS -> AccountsScreen(s, vm, nav)
                     }
-                    is Route.TxnDetail -> s.txns.firstOrNull { it.id == r.id }
+                    is Route.TxnDetail -> s.byId[r.id]
                         ?.let { TxnScreen(it, s, vm, nav) } ?: LaunchedEffect(r) { nav.pop() }
                     is Route.Category -> CategoryScreen(r.cat, r.month?.let(java.time.YearMonth::parse), s, nav) { vm.setBudget(r.cat, it) }
                     is Route.Day -> DayScreen(java.time.LocalDate.ofEpochDay(r.epochDay), s, nav)
                     Route.Search -> SearchScreen(s, nav)
                     is Route.Cats -> CatsScreen(java.time.YearMonth.parse(r.month), s, nav)
                     Route.Hidden -> HiddenScreen(s, vm, nav)
+                    Route.Review -> ReviewScreen(s, vm, nav)
                     is Route.Recap -> RecapScreen(java.time.YearMonth.parse(r.month), s, nav, vm::say)
                 }
                 }

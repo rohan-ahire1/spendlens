@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
@@ -101,13 +100,13 @@ fun AccountsScreen(s: AppState, vm: AppViewModel, nav: Nav) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = C.faint)
                     }
                     Setting("Leave out family", "Money sent home doesn't count as living") {
-                        FrostSwitch(s.excludeFamily, vm::setExcludeFamily)
+                        FrostSwitch(s.excludeFamily, "Leave out family", vm::setExcludeFamily)
                     }
                     Setting("Count card bill payments", "Off avoids counting card spends twice") {
-                        FrostSwitch(s.countCardBills, vm::setCountCardBills)
+                        FrostSwitch(s.countCardBills, "Count card bill payments", vm::setCountCardBills)
                     }
                     Setting("Check for new messages on open", null) {
-                        FrostSwitch(s.autoRefresh, vm::setAutoRefresh)
+                        FrostSwitch(s.autoRefresh, "Check for new messages on open", vm::setAutoRefresh)
                     }
                 }
             }
@@ -123,6 +122,10 @@ fun AccountsScreen(s: AppState, vm: AppViewModel, nav: Nav) {
         item {
             FrostCard(Modifier.rise(5), pad = 6.dp) {
                 Column {
+                    val open = s.questions.size + s.unfiled.size + s.gaps.size
+                    Setting("Check and sort", if (open == 0) "Everything is sorted" else "$open to look at", onClick = { nav.push(Route.Review) }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = C.faint)
+                    }
                     Setting("Payee rules", "${s.payeeRules.size} saved", onClick = { showRules = true }) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = C.faint)
                     }
@@ -182,7 +185,7 @@ fun AccountsScreen(s: AppState, vm: AppViewModel, nav: Nav) {
                 Text("Payments to these always go to the category shown.", style = T.small)
                 Spacer(Modifier.height(10.dp))
                 if (s.payeeRules.isEmpty()) EmptyNote("None yet. Change a category and keep \"Do this for all\" on.")
-                val rules = remember(s.payeeRules, s.txns) { ruleInfos(s.payeeRules, s.txns) }
+                val rules = remember(s.payeeRules, s.all) { ruleInfos(s.payeeRules, s.all) }
                 LazyColumn(Modifier.weight(1f, fill = false)) {
                     items(rules, key = { it.key }) { r ->
                         RuleRow(r) { vm.undoable("Rule for ${r.name} removed") { vm.removeRule(r.key) } }
@@ -246,11 +249,6 @@ private fun MonthSplit(accounts: List<Stats.Account>) {
 @Composable
 private fun AccountCard(a: Stats.Account) {
     Box(Modifier.width(220.dp).height(132.dp).clip(RoundedCornerShape(22.dp)).background(if (a.isCard) C.ink else C.heat[3])) {
-        // The last digits, set huge and faint, as the card's texture.
-        Text(
-            a.id.takeLast(4), style = T.display.copy(fontSize = 84.sp, color = Color.White.copy(alpha = .07f), letterSpacing = (-4).sp),
-            modifier = Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 22.dp), maxLines = 1, softWrap = false,
-        )
         AccountFace(a)
     }
 }
@@ -260,7 +258,7 @@ private fun AccountFace(a: Stats.Account) {
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(bankName(a.sender), style = T.label.copy(color = Color.White.copy(alpha = .85f)), modifier = Modifier.weight(1f))
-            Text(if (a.isCard) "CARD" else "BANK", style = T.tiny.copy(color = Color.White.copy(alpha = .5f), fontSize = 10.sp, letterSpacing = 1.sp))
+            Text(if (a.isCard) "CARD" else "BANK", style = T.tiny.copy(color = Color.White.copy(alpha = .75f), fontSize = 11.sp, letterSpacing = 1.sp))
         }
         Spacer(Modifier.weight(1f))
         Text(if (a.isCard) "Card ··${a.id}" else "Account ··${a.id}", style = T.tiny.copy(color = Color.White.copy(alpha = .8f)))
@@ -269,14 +267,14 @@ private fun AccountFace(a: Stats.Account) {
         val old = day != null && balanceIsOld(day)
         Text(
             a.balance?.let { inr(it) } ?: inr(a.monthSpend),
-            style = T.h2.copy(color = Color.White.copy(alpha = if (old) .55f else 1f)),
+            style = T.h2.copy(color = Color.White.copy(alpha = if (old) .75f else 1f)),
         )
         val label = when {
             a.balance == null -> "Spent this month"
             day == null -> "Last known balance"
             else -> balanceWhen(day)
         }
-        Text(label, style = T.tiny.copy(color = Color.White.copy(alpha = if (old) .5f else .7f)))
+        Text(label, style = T.tiny.copy(color = Color.White.copy(alpha = .75f)))
     }
 }
 
@@ -336,10 +334,10 @@ private fun Reminders(s: AppState, vm: AppViewModel, modifier: Modifier = Modifi
     FrostCard(modifier, pad = 6.dp) {
         Column {
             Setting("Evening summary", if (s.eveningSummary && muted) "Blocked in Android settings" else "Today's spend at 9 pm") {
-                FrostSwitch(s.eveningSummary) { toggle("summary", it, vm::setEveningSummary) }
+                FrostSwitch(s.eveningSummary, "Evening summary") { toggle("summary", it, vm::setEveningSummary) }
             }
             Setting("Renewal alerts", if (s.renewalAlerts && muted) "Blocked in Android settings" else "Before a subscription charges, and when one costs more") {
-                FrostSwitch(s.renewalAlerts) { toggle("renewals", it, vm::setRenewalAlerts) }
+                FrostSwitch(s.renewalAlerts, "Renewal alerts") { toggle("renewals", it, vm::setRenewalAlerts) }
             }
         }
     }

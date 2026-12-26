@@ -28,12 +28,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rohan.spend.data.Cat
+import com.rohan.spend.data.Fix
 
 /** One short message at the bottom of the screen. [id] tells two identical messages apart. */
 data class Snack(val id: Long, val text: String, val undo: Boolean)
 
 /** The edits an undo can put back. Notes and settings aren't here: nothing undoable touches them. */
-data class Edits(val rules: Map<String, Cat>, val txnCats: Map<Long, Cat>, val hidden: Set<Long>) {
+data class Edits(
+    val rules: Map<String, Cat>, val txnCats: Map<Long, Cat>, val hidden: Set<Long>,
+    val checked: Set<Long> = emptySet(), val fixes: Map<Long, Fix> = emptyMap(), val names: Map<String, String> = emptyMap(),
+) {
     /**
      * Puts back only what changed between [before] and [after], so anything else edited since
      * is kept.
@@ -42,10 +46,13 @@ data class Edits(val rules: Map<String, Cat>, val txnCats: Map<Long, Cat>, val h
         undoMap(rules, before.rules, after.rules),
         undoMap(txnCats, before.txnCats, after.txnCats),
         hidden - (after.hidden - before.hidden) + (before.hidden - after.hidden),
+        checked - (after.checked - before.checked) + (before.checked - after.checked),
+        undoMap(fixes, before.fixes, after.fixes),
+        undoMap(names, before.names, after.names),
     )
 
     companion object {
-        fun of(s: AppState) = Edits(s.payeeRules, s.txnCats, s.hidden)
+        fun of(s: AppState) = Edits(s.payeeRules, s.txnCats, s.hidden, s.checked, s.fixes, s.names)
     }
 }
 

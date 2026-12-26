@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 /** Payments the user hid. Nothing else lists them, so this is the way back. */
 @Composable
 fun HiddenScreen(s: AppState, vm: AppViewModel, nav: Nav) {
-    val list = remember(s.txns, s.hidden) { s.txns.filter { it.id in s.hidden }.sortedByDescending { it.time } }
+    val list = remember(s.all, s.hidden) { s.all.filter { it.id in s.hidden }.sortedByDescending { it.time } }
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),

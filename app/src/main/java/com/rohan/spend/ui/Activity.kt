@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -114,7 +116,7 @@ private fun Fortnight(modifier: Modifier, days: List<Pair<LocalDate, Long>>, per
                     val on = d == sel
                     val lvl = level(v, perDay)
                     val frac = if (v == 0L) 0f else (kotlin.math.sqrt(v.toFloat() / max)).coerceAtLeast(.08f)
-                    Box(Modifier.weight(1f).fillMaxHeight().press({ onPick(d) }), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "${dayLabel(d)}, ${inr(v)} spent" }.press({ onPick(d) }), contentAlignment = Alignment.BottomCenter) {
                         Box(
                             Modifier.fillMaxWidth().grownHeight(frac.coerceAtLeast(.04f), 60L + 25L * i).clip(RoundedCornerShape(6.dp))
                                 .background(if (v == 0L) C.noSpend else C.heat[lvl])
