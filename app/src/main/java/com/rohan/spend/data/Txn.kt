@@ -23,10 +23,13 @@ data class Txn(
     val signed: Long get() = if (debit) -amount else amount
 
     // Every screen asks these of every payment, many times over, so each is worked out once.
-    val day: LocalDate = dayOf(time)
+    /** The day the message says the money moved, or the day it arrived when it doesn't say. */
+    val day: LocalDate = dayOf(time).let { SmsParser.dateIn(body, it) ?: it }
     val yearMonth: YearMonth = YearMonth.of(day.year, day.monthValue)
     /** The category its text suggests, before the user's edits. Lives here so it outlasts each new [com.rohan.spend.ui.AppState]. */
     val auto: Cat by lazy(LazyThreadSafetyMode.PUBLICATION) { Categorizer.auto(this) }
+    /** "USD 11.80" when the bank gave no rupee amount and [amount] is our estimate. */
+    val estimatedFrom: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { SmsParser.estimatedFrom(body) }
 }
 
 /** ₹1,20,966 style grouping. */
@@ -71,7 +74,7 @@ private fun trim(d: Double): String {
     return if (s.endsWith(".0")) s.dropLast(2) else s
 }
 
-private val refRe = Regex("""(?:ref(?:erence)?|rrn|utr|txn ?id)[\s.:#]*(?:no\.?[\s:]*)?([A-Za-z0-9]{6,})""", RegexOption.IGNORE_CASE)
+private val refRe = Regex("""(?:\bref(?:erence)?|refno|\brrn|\butr|\btxn ?id|\bupi)[\s.:#]*(?:no\.?[\s:]*)?([A-Za-z0-9]*\d[A-Za-z0-9]{5,})|UPI/(?:P2[AM]|CR|DR)/(\d{6,})""", RegexOption.IGNORE_CASE)
 
 /** The bank's reference number from the message, when it has one. */
-val Txn.ref: String? get() = refRe.find(body)?.groupValues?.get(1)
+val Txn.ref: String? get() = refRe.find(body)?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }

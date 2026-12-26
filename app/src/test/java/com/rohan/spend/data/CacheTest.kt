@@ -33,15 +33,12 @@ class CacheTest {
         assertNull(TxnCache.read(ByteArrayInputStream(old)))
     }
 
-    @Test fun readsAVersionOneCache() {
-        // Version 1 had no newest-SMS date after the highest _ID.
-        val b = bytes(Snapshot(5, 7777, listOf(txn(2, 2000), txn(1, 1000))))
-        val v1 = b.copyOfRange(0, 16) + b.copyOfRange(24, b.size)
-        v1[7] = 1
-        // The newest payment stands in for the date, so the next sync rereads from there.
-        assertEquals(Snapshot(5, 2000, listOf(txn(2, 2000), txn(1, 1000))), TxnCache.read(ByteArrayInputStream(v1)))
-        val empty = bytes(Snapshot(0, 0, emptyList())).let { it.copyOfRange(0, 16) + it.copyOfRange(24, it.size) }.also { it[7] = 1 }
-        assertEquals(Snapshot(0, 0, emptyList()), TxnCache.read(ByteArrayInputStream(empty)))
+    @Test fun olderReadingsAreThrownAway() {
+        // Payments read by an earlier reader may be wrong, so the inbox is read again from the start.
+        for (v in 1 until TxnCache.VERSION) {
+            val old = bytes(Snapshot(5, 7777, listOf(txn(1, 1000)))).also { it[7] = v.toByte() }
+            assertEquals(null, TxnCache.read(ByteArrayInputStream(old)))
+        }
     }
 
     @Test fun mergeDropsDeletedAndKeepsNewestFirst() {

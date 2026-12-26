@@ -17,7 +17,7 @@ data class Snapshot(val maxId: Long, val lastDate: Long, val txns: List<Txn>)
 /** Parsed transactions kept on the phone so a cold start doesn't reread 18 months of SMS. */
 object TxnCache {
     /** Bump whenever SmsParser or Txn changes, so old caches are thrown away and the inbox is read again. */
-    const val VERSION = 3
+    const val VERSION = 4
     private const val MAGIC = 0x5350454E // "SPEN"
 
     fun write(out: OutputStream, s: Snapshot) {
@@ -44,14 +44,14 @@ object TxnCache {
         d.flush()
     }
 
-    /** Null when the data is from another version or damaged in any way. Version 1 is the same without the date. */
+    /** Null when the data is from another version or damaged in any way. */
     fun read(inp: InputStream): Snapshot? = runCatching {
         val d = DataInputStream(inp.buffered())
         if (d.readInt() != MAGIC) return null
         val v = d.readInt()
-        if (v != VERSION && v != 1) return null
+        if (v != VERSION) return null
         val maxId = d.readLong()
-        val lastDate = if (v == 1) -1 else d.readLong()
+        val lastDate = d.readLong()
         val n = d.readInt()
         if (n < 0) return null
         val l = ArrayList<Txn>(minOf(n, 100_000))
@@ -64,8 +64,7 @@ object TxnCache {
             )
         }
         if (d.read() != -1) return null
-        // The newest payment is no later than the newest SMS, so the next sync rereads a little more than needed, never less.
-        Snapshot(maxId, if (lastDate < 0) l.maxOfOrNull { it.time } ?: 0 else lastDate, l)
+        Snapshot(maxId, lastDate, l)
     }.getOrNull()
 
     /** The one cache file, shared by the app and the widget and alarms. */
