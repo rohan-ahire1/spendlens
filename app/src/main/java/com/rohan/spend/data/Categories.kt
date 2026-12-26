@@ -34,24 +34,31 @@ enum class Cat(val label: String, val bucket: Bucket) {
 }
 
 object Categorizer {
+    /**
+     * First match wins, so the narrow ones come first. A word that also sits inside people's names or other
+     * shops' names ("ola" in Coca Cola, "metro" in Metropolis, "chai" in Chaitanya) only counts as a whole word.
+     */
     private val rules: List<Pair<Regex, Cat>> = listOf(
-        "cred ?club|credit ?card|card ?bill|cc ?payment|hdfc ?bank ?digital ?cr|amazon ?pay ?credit" to Cat.CARD_BILL,
-        "\\b(?:mom|mother|maa|mummy|papa|dad|father|aai|baba)\\b" to Cat.FAMILY,
-        "zepto|blinkit|grofers|bigbasket|instamart|dmart|jiomart|swiggy ?instamart|more retail|reliance fresh|nature.?s basket|milkbasket|country delight" to Cat.GROCERIES,
-        "swiggy|zomato|eatsure|box8|faasos" to Cat.FOOD_DELIVERY,
-        "cafe|caf[eé]|coffee|restaurant|hotel|bakery|starbucks|mcdonald|domino|kfc|pizza|burger|chai|\\btea\\b|dhaba|bar\\b|brew|biryani|kitchen|foods?\\b" to Cat.EATING_OUT,
-        "petrol|fuel|indian ?oil|iocl|hpcl|bpcl|\\bshell\\b|nayara|filling ?station|service ?station" to Cat.FUEL,
-        "metro|uber|ola\\b|olacabs|rapido|irctc|redbus|fastag|parking|namma yatri|blusmart" to Cat.COMMUTE,
-        "google ?play|netflix|spotify|youtube|prime ?video|amazon ?prime|hotstar|jiocinema|apple\\.com|itunes|meta|facebook|openai|chatgpt|anthropic|claude|notion|github|linkedin|sonyliv|zee5|audible|icloud" to Cat.SUBSCRIPTIONS,
-        "electricity|bescom|msedcl|mahadiscom|tata ?power|adani|gas\\b|mahanagar|broadband|fibernet|act ?fiber|airtel|jio|vodafone|\\bvi\\b|tata ?play|recharge|bill ?desk|billdesk|insurance|lic\\b" to Cat.BILLS,
-        "amazon|flipkart|myntra|ajio|nykaa|meesho|croma|decathlon|ikea|reliance digital|tata ?cliq|uniqlo|zara|h&m|lenskart" to Cat.SHOPPING,
-        "pharm|apollo|medplus|hospital|clinic|1mg|tata ?1mg|netmeds|diagnostic|\\blabs?\\b|dental|doctor|health" to Cat.MEDICAL,
-        "pvr|inox|bookmyshow|cinepolis|district" to Cat.MOVIES,
-        "makemytrip|goibibo|indigo|interglobe|air ?india|akasa|vistara|oyo|airbnb|cleartrip|ixigo|easemytrip|booking\\.com" to Cat.TRAVEL,
-        "salon|barber|haircut|spa\\b|looks|naturals|urban ?company" to Cat.SALON,
-        "zerodha|groww|upstox|angel ?one|angelone|kuvera|coin|mutual ?fund|\\bmf\\b|nps|ppf|indmoney|smallcase|dhan\\b" to Cat.INVESTING,
+        """cred ?club|\bcred\b|credit ?card|card ?bill|\bcc ?payment|hdfc ?bank ?digital ?cr|amazon ?pay ?credit|\bbillpay\b.*\bcard\b|\bsbi ?cards?\b""" to Cat.CARD_BILL,
+        """\bmother ?dairy|\bmother'?s ?recipe""" to Cat.GROCERIES,
+        """\bpapa ?john|\bbaba ?(?:da|ka|restaurant|sweets|food)|ice ?cream|\bgelato""" to Cat.EATING_OUT,
+        """zepto|blinkit|grofers|bigbasket|big ?basket|instamart|\bdmart|avenue ?supermarts|jiomart|\bmore retail|reliance (?:fresh|smart)|nature.?s basket|milkbasket|country delight|super ?market|super ?mart|\bkirana|provision(?:s|al)?\b|general ?stores?|\bgrocer|\bvegetable|\bfruits?\b|dry ?fruits|\bdairy\b""" to Cat.GROCERIES,
+        """swiggy|zomato|eatsure|\bbox8|faasos|eternal ?l""" to Cat.FOOD_DELIVERY,
+        """petrol|\bfuels?\b|filling|indian ?oil|\biocl?\b|\bhpcl?\b|\bbpcl?\b|\bshell\b|nayara|service ?station|\bcng\b""" to Cat.FUEL,
+        """\bmetro\b(?! ?(?:mall|path|shoes|brand|cash))|metro ?rail|\buber|\bola\b|olacabs|\brapido|irctc|indian ?railway|\brailways?\b|\buts\b|redbus|fastag|\bparking|namma ?yatri|blusmart|\bpmpml|\bmsrtc|\btoll\b|\bcabs?\b|\bauto ?rickshaw""" to Cat.COMMUTE,
+        """makemytrip|goibibo|\bindigo\b|interglobe|air ?india|\bakasa|vistara|spicejet|\boyo\b|oyo ?rooms|airbnb|cleartrip|\bixigo|easemytrip|booking\.com|\bagoda|\bhostel|\btravels?\b|\bresorts?\b""" to Cat.TRAVEL,
+        """cafe|café|coffee|restaurant|\bresto|\bhotel|baker[ys]|bakers|starbucks|mcdonald|\bdomino|\bkfc\b|pizza|burger|\bchai\b|\bchai ?(?:point|sutta|wal)|chaayos|\btea\b|\bdhaba|\bbar\b|\bbrew|biryani|kitchen|\bfoods?\b|\bsweets?\b|\bjuice|\bchicken|\bsnacks?\b|\bcaterers?\b|\bmess\b|\btiffin|\bmisal|\bmithai|\bcakes?\b|\bchikki|hospitalit|\bvada ?pav|\bidli|\bdosa|\bshawarma|\bmomos?\b""" to Cat.EATING_OUT,
+        """google ?(?:play|cloud|one|workspace|storage)|netflix|spotify|youtube|prime ?video|amazon ?prime|hotstar|jiocinema|apple\.com|apple ?services|itunes|\bmeta\b|facebook|openai|chatgpt|anthropic|\bclaude\b|\bnotion\b|github|linkedin|sonyliv|\bzee5|audible|icloud|\bfigma\b|\bcanva\b|\bcursor\b|vercel|cloudflare|hostinger|godaddy|namecheap|digitalocean|jetbrains|\badobe\b|\bmicrosoft""" to Cat.SUBSCRIPTIONS,
+        """electricity|bescom|msedcl|mahadiscom|\btata ?power|\badani|\bgas\b|\bmahanagar|\bmngl\b|broadband|fibernet|\bact ?fiber|airtel|\b(?:my)?jio|vodafone|\bvi\b|\btata ?play|recharge|bill ?desk|insurance|\blic\b|\brent\b|\bnobroker|\bmaintenance\b|\bincome ?tax|\bcbdt|\bpassport ?seva""" to Cat.BILLS,
+        """\bpharm|pharmacy|\bchemist|apollo|medplus|\bhospitals?\b|clinic|\b1mg|\btata ?1mg|netmeds|diagnostic|\blabs?\b|\bdental|\bdentist|\bdoctor|\bdr\b|\bhealth|healthcare|\bmedicals?\b|\bmedicos?\b|generic ?medi|metropolis|\bpathology""" to Cat.MEDICAL,
+        """\bamazon|flipkart|myntra|\bajio|nykaa|meesho|\bcroma\b|decathlon|\bikea\b|reliance (?:digital|trends|retail)|tata ?cliq|uniqlo|\bzara\b|h&m\b|lenskart|\bzudio|\bwestside|\bpantaloons|vijay ?sales|\bgarments?\b|\bfootwear|\bcollections?\b|\bboutique|\bjewell|\btextiles?|\bcloth|\bvastr|\bsarees?|\bdesigners?\b|\bmax ?retail|\btrends\b|\bnovelty|\belectronics?\b|\bmobiles?\b""" to Cat.SHOPPING,
+        """\bpvr|\binox|bookmyshow|cinepolis|\bcinemas?\b|\bdistrict\b""" to Cat.MOVIES,
+        """\bsalon|\bbarber|haircut|\bhair\b|\bspa\b|\blooks\b|\bnaturals\b|urban ?company|\bparlou?r""" to Cat.SALON,
+        """zerodha|\bgroww|upstox|angel ?one|\bkuvera|\bcoin\b|mutual ?fund|\bmf\b|\bnps\b|\bppf\b|indmoney|smallcase|\bdhan\b|\biccl\b|clearing ?corp|\bbroking|\bstock ?brok|securities""" to Cat.INVESTING,
     ).map { (p, c) -> Regex(p, RegexOption.IGNORE_CASE) to c }
 
+    /** Only when it's the whole name, near enough: "Papa" is family, "Maa Arbuda Novelty" is a shop. */
+    private val family = Regex("""^(?:my )?(?:mom|mother|maa|mummy|papa|dad|father|aai|baba)$""", RegexOption.IGNORE_CASE)
     private val salaryRe = Regex("""salary|\bsal\b|payroll""", RegexOption.IGNORE_CASE)
     private val refundRe = Regex("""refund|reversed|reversal|cashback""", RegexOption.IGNORE_CASE)
     private val neftRe = Regex("NEFT", RegexOption.IGNORE_CASE)
@@ -67,8 +74,14 @@ object Categorizer {
             }
         }
         if (t.channel == Channel.ATM) return Cat.CASH
-        val hay = t.payee + " " + t.payeeKey
-        rules.firstOrNull { it.first.containsMatchIn(hay) }?.let { return it.second }
+        byName(t)?.let { return it }
         return if (t.amount >= 1_000_00) Cat.PEOPLE else Cat.SMALL
+    }
+
+    /** What the payee's name says it is, or null when the name tells us nothing and the size is all there is to go on. */
+    fun byName(t: Txn): Cat? {
+        if (family.containsMatchIn(t.payee)) return Cat.FAMILY
+        val hay = t.payee + " " + t.payeeKey
+        return rules.firstOrNull { it.first.containsMatchIn(hay) }?.second
     }
 }
